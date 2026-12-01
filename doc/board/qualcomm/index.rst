@@ -12,5 +12,6 @@ Qualcomm
    dragonwing
    rb3gen2
    iq8
+   j716f
    phones
    rdp

@@ -1,0 +1,96 @@
+.. SPDX-License-Identifier: GPL-2.0+
+
+=========================================
+Lenovo Xiaoxin Pad Pro 2021 (TB-J716F)
+=========================================
+
+About
+-----
+
+This board is a Qualcomm Snapdragon 870 (SM8250-AC) tablet.  The device
+tree in ``dts/upstream/src/arm64/qcom/sm8250-lenovo-j716f.dts`` is
+imported from Linux and keeps the downstream ``cont_splash`` reserved
+memory label that ABL uses for the boot splash.  The U-Boot overlay in
+``arch/arm/dts/sm8250-lenovo-j716f-u-boot.dtsi`` enables UART12 as the
+serial console and forces the primary USB controller into peripheral
+mode for the USB console and fastboot gadget.
+
+Building
+--------
+
+::
+
+    export CROSS_COMPILE=aarch64-linux-gnu-
+    make O=build-j716f ARCH=arm j716f_defconfig
+    make O=build-j716f ARCH=arm -j$(nproc)
+
+or simply::
+
+    CROSS_COMPILE=aarch64-linux-gnu- ./scripts/build-j716f.sh
+
+U-Boot must be built with ``ARCH=arm``; ``CONFIG_ARM64=y`` selects the
+64-bit build.  ``ARCH=arm64`` is only accepted by kconfig targets and
+fails during the build (``asm/config.h`` is not generated).
+
+The build produces ``u-boot-nodtb.bin`` and ``u-boot.dtb`` in the output
+directory.
+
+Packaging
+---------
+
+The board expects an Android boot image (header version 2).  Compress
+the U-Boot binary and pack it with the device tree::
+
+    gzip -9 -c build-j716f/u-boot-nodtb.bin > build-j716f/u-boot-nodtb.bin.gz
+    mkbootimg --header_version 2 --pagesize 4096 --base 0 \
+        --kernel_offset 0x8000 --ramdisk_offset 0x1000000 \
+        --tags_offset 0x100 --dtb_offset 0x1f00000 \
+        --kernel build-j716f/u-boot-nodtb.bin.gz \
+        --dtb build-j716f/u-boot.dtb \
+        --output u-boot-j716f.img
+
+The header v2 format does not mandate a base, and this project's Linux
+boot images use base 0.  ``mkbootimg`` itself defaults to 0x10000000,
+so pass ``--base 0`` explicitly; without it the kernel is recorded at
+0x10008000 and the DTB at 0x11f00000.  With base 0 the DTB lands at
+0x1f00000.  Whether ABL adds its own 0x80000000 base on top of the
+0x8000 kernel offset still has to be confirmed on the device.
+
+First boot is only done with per-round authorisation: enter fastbootd,
+confirm ``is-userspace: yes``, and write only ``boot_a``.  ``fastboot
+boot`` cannot be used because the TB-J716F ABL answers ``Booting FAILED
+(remote: 'unknown command')``.  Roll back through ``j716f-uboot-rollback``
+or the ABL fastbootd path; the vendor 9008 package is the final fallback.
+
+Boot menu and environment
+-------------------------
+
+The default environment is ``board/qualcomm/j716f.env``.  It scans SCSI
+for ``/boot/j716f/uEnv.txt`` and then shows a boot menu with Linux,
+previous Linux, Android, recovery, USB serial console and a fastboot
+entry.  The root device defaults to ``scsi 0:19`` and can be overridden
+from ``uEnv.txt`` together with ``bootmenu_delay``.  Holding Volume Down
+also opens the menu.
+
+The USB serial console entry switches stdin/stdout/stderr to the ACM
+gadget so U-Boot can be driven over USB when no UART is available.
+
+Known limitations
+-----------------
+
+- The splash and simple framebuffer depend on ABL having set up the
+  ``cont_splash`` region at 0x9c000000; U-Boot does not initialise the
+  display itself.
+- ``fastboot boot`` is not supported by the TB-J716F ABL (``Booting
+  FAILED (remote: 'unknown command')``), so it must not be used.
+- U-Boot's fastboot implementation has no UFS backend, so the fastboot
+  menu entry is for debugging only and cannot flash the UFS root
+  filesystem.  The menu label keeps the ``(debug only)`` marker.
+- Android ``boot.img``/``vendor_boot.img``/``recovery.img`` payloads are
+  private to the device owner and are not distributed with U-Boot.
+- ``scsi 0:19`` which Linux uses as the root partition needs to be
+  confirmed on the device; SCSI/UFS enumeration and partition numbering
+  may differ between ABL and U-Boot.
+- The phone-key remapping maps Volume Down to the boot menu; this is
+  compiled in through ``CONFIG_BUTTON_REMAP_PHONE_KEYS``.
+- ``ARCH=arm64`` does not work as a build architecture, see above.
