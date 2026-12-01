@@ -39,22 +39,39 @@ Packaging
 ---------
 
 The board expects an Android boot image (header version 2).  Compress
-the U-Boot binary and pack it with the device tree::
+the U-Boot binary first::
 
     gzip -9 -c build-j716f/u-boot-nodtb.bin > build-j716f/u-boot-nodtb.bin.gz
-    mkbootimg --header_version 2 --pagesize 4096 --base 0 \
+
+Two base-address candidates should be tested.  The primary one follows
+the upstream qcom examples and passes no ``--base``, so mkbootimg uses
+its built-in default of 0x10000000 (kernel 0x10008000, DTB 0x11f00000)::
+
+    mkbootimg --header_version 2 --pagesize 4096 \
         --kernel_offset 0x8000 --ramdisk_offset 0x1000000 \
         --tags_offset 0x100 --dtb_offset 0x1f00000 \
         --kernel build-j716f/u-boot-nodtb.bin.gz \
         --dtb build-j716f/u-boot.dtb \
         --output u-boot-j716f.img
 
-The header v2 format does not mandate a base, and this project's Linux
-boot images use base 0.  ``mkbootimg`` itself defaults to 0x10000000,
-so pass ``--base 0`` explicitly; without it the kernel is recorded at
-0x10008000 and the DTB at 0x11f00000.  With base 0 the DTB lands at
-0x1f00000.  Whether ABL adds its own 0x80000000 base on top of the
-0x8000 kernel offset still has to be confirmed on the device.
+The fallback passes ``--base 0``, matching the existing Linux boot
+image (kernel 0x8000, DTB 0x1f00000)::
+
+    mkbootimg --header_version 2 --pagesize 4096 --base 0 \
+        --kernel_offset 0x8000 --ramdisk_offset 0x1000000 \
+        --tags_offset 0x100 --dtb_offset 0x1f00000 \
+        --kernel build-j716f/u-boot-nodtb.bin.gz \
+        --dtb build-j716f/u-boot.dtb \
+        --output u-boot-j716f-base0.img
+
+The Linux image using base 0 only shows that ABL accepts a base-0 Linux
+Image; it does not prove that the U-Boot Image must also use base 0.
+The U-Boot arm64 Image header carries text_offset=0xffffffff80000000
+and flags bit 3, which ABL may interpret differently.  Neither candidate
+can therefore be assumed correct before a device test.
+
+The first device round tries the primary image; if it fails, try the
+fallback.  Both use the flashing and rollback procedure below.
 
 First boot is only done with per-round authorisation: enter fastbootd,
 confirm ``is-userspace: yes``, and write only ``boot_a``.  ``fastboot
