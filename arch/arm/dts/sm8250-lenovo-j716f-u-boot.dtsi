@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-2.0
+
+/ {
+	aliases {
+		serial0 = &uart12;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+};
+
+&j716f_usb1 {
+	dr_mode = "peripheral";
+	/delete-property/ usb-role-switch;
+	maximum-speed = "high-speed";
+};
