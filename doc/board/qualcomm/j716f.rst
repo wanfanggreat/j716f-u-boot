@@ -41,7 +41,10 @@ Packaging
 The board expects an Android boot image (header version 2).  Compress
 the U-Boot binary first::
 
-    gzip -9 -c build-j716f/u-boot-nodtb.bin > build-j716f/u-boot-nodtb.bin.gz
+    gzip -9 -n -c build-j716f/u-boot-nodtb.bin > build-j716f/u-boot-nodtb.bin.gz
+
+``-n`` drops the timestamp and file name, so the same U-Boot binary
+always produces the same boot image hash.
 
 Two base-address candidates should be tested.  The primary one follows
 the upstream qcom examples and passes no ``--base``, so mkbootimg uses
