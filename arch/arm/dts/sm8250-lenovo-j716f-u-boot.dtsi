@@ -15,3 +15,11 @@
 	/delete-property/ usb-role-switch;
 	maximum-speed = "high-speed";
 };
+
+/*
+ * The ramoops region belongs to Linux pstore only; keep it out of the
+ * U-Boot control device tree.
+ */
+&{/reserved-memory/ramoops@9f000000} {
+	status = "disabled";
+};
