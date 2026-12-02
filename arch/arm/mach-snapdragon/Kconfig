@@ -23,7 +23,19 @@ config SPL_SYS_MALLOC_F_LEN
 config SYS_MALLOC_LEN
 	default 0x800000
 
+config J716F_DIAG_TEXT_OFFSET_ZERO
+	bool "Set arm64 Image text_offset to zero (J716F diagnostic only)"
+	help
+	  Diagnostic knob for the Lenovo TB-J716F U-Boot payload.  When
+	  enabled, CONFIG_LNX_KRNL_IMG_TEXT_OFFSET_BASE defaults to 0x0 so
+	  the arm64 Image header carries text_offset=0, matching the
+	  working Linux image, instead of 0xffffffff80000000.
+
+	  This is an experimental option for the ABL loading test; it is
+	  not intended for upstream.
+
 config LNX_KRNL_IMG_TEXT_OFFSET_BASE
+	default 0x0 if J716F_DIAG_TEXT_OFFSET_ZERO
 	default 0x80000000
 
 config SYS_BOARD
