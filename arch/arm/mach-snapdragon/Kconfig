@@ -23,6 +23,18 @@ config SPL_SYS_MALLOC_F_LEN
 config SYS_MALLOC_LEN
 	default 0x800000
 
+config J716F_DIAG_EARLY_RESET
+	bool "Reset about 3 s after handoff (J716F diagnostic only)"
+	help
+	  Diagnostic checkpoint for the Lenovo TB-J716F U-Boot payload.
+	  When enabled, board_fdt_blob_setup() waits three seconds using
+	  the ARMv8 generic timer and then issues PSCI SYSTEM_RESET.  A
+	  visible reset shows that ABL handed control to U-Boot; no reset
+	  means U-Boot did not reach this point (or PSCI reset failed).
+
+	  This is an experimental option for the ABL handoff test; it is
+	  not intended for upstream.
+
 config J716F_DIAG_TEXT_OFFSET_ZERO
 	bool "Set arm64 Image text_offset to zero (J716F diagnostic only)"
 	help

@@ -24,6 +24,7 @@
 #include <init.h>
 #include <linux/arm-smccc.h>
 #include <linux/bug.h>
+#include <linux/delay.h>
 #include <linux/psci.h>
 #include <linux/sizes.h>
 #include <lmb.h>
@@ -209,6 +210,23 @@ int board_fdt_blob_setup(void **fdtp)
 	struct fdt_header *external_fdt, *internal_fdt;
 	bool internal_valid, external_valid;
 	int ret = -ENODATA;
+
+#if IS_ENABLED(CONFIG_J716F_DIAG_EARLY_RESET)
+	struct arm_smccc_res res;
+
+	/*
+	 * Diagnostic checkpoint: a reset about three seconds after boot
+	 * means ABL handed control to U-Boot.  The ARMv8 generic timer
+	 * (CNTPCT/CNTFRQ) works before timer_init(), so mdelay() is usable
+	 * here without DM.  reset_cpu() is not: it needs the DM sysreset
+	 * uclass, so issue PSCI SYSTEM_RESET directly.
+	 */
+	mdelay(3000);
+	arm_smccc_smc(PSCI_0_2_FN_SYSTEM_RESET, 0, 0, 0, 0, 0, 0, 0, &res);
+	/* PSCI SYSTEM_RESET must not return; park if it does. */
+	for (;;)
+		;
+#endif
 
 	internal_fdt = (struct fdt_header *)*fdtp;
 	external_fdt = (struct fdt_header *)get_prev_bl_fdt_addr();
