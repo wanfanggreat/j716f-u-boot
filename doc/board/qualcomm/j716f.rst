@@ -4,19 +4,84 @@
 Lenovo Xiaoxin Pad Pro 2021 (TB-J716F)
 =========================================
 
-About
------
+Overview
+--------
 
-This board is a Qualcomm Snapdragon 870 (SM8250-AC) tablet.  The device
-tree in ``dts/upstream/src/arm64/qcom/sm8250-lenovo-j716f.dts`` is
-imported from Linux and keeps the downstream ``cont_splash`` reserved
-memory label that ABL uses for the boot splash.  The U-Boot overlay in
-``arch/arm/dts/sm8250-lenovo-j716f-u-boot.dtsi`` enables UART12 as the
-serial console and forces the primary USB controller into peripheral
-mode for the USB console and fastboot gadget.
+The TB-J716F (Lenovo Xiaoxin Pad Pro 2021, board name ``p11_pro_plus``)
+is a Qualcomm Snapdragon 870 (SM8250-AC) tablet.  This page documents the
+U-Boot branch used by the TB-J716F mainline Linux project.  U-Boot is
+chain-loaded by the stock ABL bootloader and provides the boot menu that
+starts the Arch Linux root filesystem, Android and recovery, plus a
+debug fastboot gadget and a U-Boot console.
+
+The board device tree is
+``dts/upstream/src/arm64/qcom/sm8250-lenovo-j716f.dts``, imported from
+Linux.  ``arch/arm/dts/sm8250-lenovo-j716f-u-boot.dtsi`` enables UART12
+as the console, forces the primary USB controller to peripheral mode and
+removes the Linux ``ramoops`` region from the U-Boot control tree.  The
+default environment is ``board/qualcomm/j716f.env``.
+
+Status
+------
+
+The hardware results below were obtained on 2026-12-02 and 2026-12-03
+with the production image built from commit ``c4a7d730ddb`` (version
+string ``U-Boot 2026.10-00010-gc4a7d730ddb9``, 100663296 bytes, SHA-256
+``c11fd94b4b61de533b35c1072746025ce3cfea7c2027b6a29b6f5c5b369ce57f``).
+
+.. list-table::
+   :header-rows: 1
+   :widths: 42 14 44
+
+   * - Feature
+     - Result
+     - Notes
+   * - ABL to U-Boot handoff
+     - verified
+     - ``boot.img`` v2 with the ABL ``dtbo_a`` overlay applied; see
+       `Boot flow`_
+   * - Boot menu and keys
+     - verified
+     - Volume Down opens the menu, Power selects an entry
+   * - Linux boot
+     - verified
+     - ``current`` symlink, ``booti`` and the ``addr:filesize`` initrd
+   * - Fastboot gadget
+     - verified
+     - ``product`` is ``p11_pro_plus``; the screen stays black
+   * - Fastboot ``serialno``
+     - not available
+     - returned empty
+   * - USB serial console (``usbacm``)
+     - not working
+     - the ACM gadget does not enumerate on the host
+   * - Volume Up
+     - not working
+     - no button mapping; only Volume Down is used
+   * - Recovery, image with simplefb
+     - partial
+     - kernel starts, no UI and no adb; ``-17`` is non-fatal
+   * - Recovery, image without simplefb
+     - failed
+     - black screen
+   * - Android / ZUI
+     - failed, deferred
+     - not fixed in this phase
+   * - Dynamic A/B slot selection
+     - deferred
+     - U-Boot boots fixed paths only
+
+The configuration cleanup that follows ``c4a7d730ddb`` (see
+`Configuration`_) removes unused drivers and the fastboot write
+commands.  It builds, but the resulting binary has **not** been tested on
+hardware yet; the verified results above belong to the earlier binary.
 
 Building
 --------
+
+U-Boot must be built with ``ARCH=arm``; ``CONFIG_ARM64=y`` selects the
+64-bit build.  ``ARCH=arm64`` is accepted by kconfig targets but fails
+during the build.
 
 ::
 
@@ -24,93 +89,349 @@ Building
     make O=build-j716f ARCH=arm j716f_defconfig
     make O=build-j716f ARCH=arm -j$(nproc)
 
-or simply::
+or::
 
-    CROSS_COMPILE=aarch64-linux-gnu- ./scripts/build-j716f.sh
+    CROSS_COMPILE=aarch64-linux-gnu- ./scripts/build-j716f.sh [output-dir]
 
-U-Boot must be built with ``ARCH=arm``; ``CONFIG_ARM64=y`` selects the
-64-bit build.  ``ARCH=arm64`` is only accepted by kconfig targets and
-fails during the build (``asm/config.h`` is not generated).
+The script defaults ``SOURCE_DATE_EPOCH`` to the HEAD commit date and
+exports ``TZ=UTC`` and ``LC_ALL=C``.  It warns when the working tree is
+dirty, because U-Boot then appends ``-dirty`` to its version string.  A
+clean rebuild of the same commit is reproducible; check it with::
 
-The build produces ``u-boot-nodtb.bin`` and ``u-boot.dtb`` in the output
-directory.
+    ./scripts/build-j716f.sh /tmp/ub-a
+    ./scripts/build-j716f.sh /tmp/ub-b
+    cmp /tmp/ub-a/u-boot-nodtb.bin /tmp/ub-b/u-boot-nodtb.bin
+    cmp /tmp/ub-a/u-boot.dtb /tmp/ub-b/u-boot.dtb
 
 Packaging
 ---------
 
-The board expects an Android boot image (header version 2).  Compress
-the U-Boot binary first::
+The board boots an Android boot image (header version 2, 4096-byte
+pages, base 0).  Compress U-Boot first; ``gzip -n`` drops the timestamp
+and file name so the compressed stream only depends on the input::
 
-    gzip -9 -n -c build-j716f/u-boot-nodtb.bin > build-j716f/u-boot-nodtb.bin.gz
+    gzip -9 -n -c build-j716f/u-boot-nodtb.bin > u-boot-nodtb.bin.gz
 
-``-n`` drops the timestamp and file name, so the same U-Boot binary
-always produces the same boot image hash.
-
-Two base-address candidates should be tested.  The primary one follows
-the upstream qcom examples and passes no ``--base``, so mkbootimg uses
-its built-in default of 0x10000000 (kernel 0x10008000, DTB 0x11f00000)::
-
-    mkbootimg --header_version 2 --pagesize 4096 \
-        --kernel_offset 0x8000 --ramdisk_offset 0x1000000 \
-        --tags_offset 0x100 --dtb_offset 0x1f00000 \
-        --kernel build-j716f/u-boot-nodtb.bin.gz \
-        --dtb build-j716f/u-boot.dtb \
-        --output u-boot-j716f.img
-
-The fallback passes ``--base 0``, matching the existing Linux boot
-image (kernel 0x8000, DTB 0x1f00000)::
+Build the image with the kernel at 0x8000, the DTB at 0x1f00000 and
+the project cmdline; the version suffix is informational::
 
     mkbootimg --header_version 2 --pagesize 4096 --base 0 \
         --kernel_offset 0x8000 --ramdisk_offset 0x1000000 \
-        --tags_offset 0x100 --dtb_offset 0x1f00000 \
-        --kernel build-j716f/u-boot-nodtb.bin.gz \
+        --second_offset 0 --tags_offset 0x100 --dtb_offset 0x1f00000 \
+        --board "" \
+        --cmdline "j716f_payload=uboot j716f_uboot_version=<version>" \
+        --kernel u-boot-nodtb.bin.gz \
         --dtb build-j716f/u-boot.dtb \
-        --output u-boot-j716f-base0.img
+        --output u-boot-j716f.img
 
-The Linux image using base 0 only shows that ABL accepts a base-0 Linux
-Image; it does not prove that the U-Boot Image must also use base 0.
-The U-Boot arm64 Image header carries text_offset=0xffffffff80000000
-and flags bit 3, which ABL may interpret differently.  Neither candidate
-can therefore be assumed correct before a device test.
+Add the AVB footer for the ``boot_a`` partition.  Algorithm ``NONE``
+means the image is not signed; the sha256 digest is still computed over
+the image and the fixed 32-byte salt that every TB-J716F boot image
+uses, and ``avbtool verify_image`` checks it.  The partition size must
+match ``boot_a`` (0x6000000)::
 
-The first device round tries the primary image; if it fails, try the
-fallback.  Both use the flashing and rollback procedure below.
+    avbtool add_hash_footer --image u-boot-j716f.img \
+        --partition_name boot --partition_size 100663296 \
+        --hash_algorithm sha256 \
+        --salt 69d8f902460dbab8c79910cdc1338652cc31dee7ca004e13e740b0d0b3ce18aa \
+        --algorithm NONE
 
-First boot is only done with per-round authorisation: enter fastbootd,
-confirm ``is-userspace: yes``, and write only ``boot_a``.  ``fastboot
-boot`` cannot be used because the TB-J716F ABL answers ``Booting FAILED
-(remote: 'unknown command')``.  Roll back through ``j716f-uboot-rollback``
-or the ABL fastbootd path; the vendor 9008 package is the final fallback.
+``avbtool verify_image`` looks for ``<partition_name>.img`` next to the
+image, so copy the file to ``boot.img`` before verifying it.
+The verified production image is exactly 100663296 bytes (the ``boot_a``
+partition size) and has the hash listed in `Status`_.
 
-Boot menu and environment
--------------------------
+Flashing and rollback
+---------------------
 
-The default environment is ``board/qualcomm/j716f.env``.  It scans SCSI
-for ``/boot/j716f/uEnv.txt`` and then shows a boot menu with Linux,
-previous Linux, Android, recovery, USB serial console and a fastboot
-entry.  The root device defaults to ``scsi 0:19`` and can be overridden
-from ``uEnv.txt`` together with ``bootmenu_delay``.  Holding Volume Down
-also opens the menu.
+The TB-J716F bootloader only accepts writes in ABL fastbootd.  The
+U-Boot fastboot gadget has no write capability (``FASTBOOT_FLASH`` and
+``FASTBOOT_OEM_RUN`` are disabled), so it is a debug interface only.
 
-The USB serial console entry switches stdin/stdout/stderr to the ACM
-gadget so U-Boot can be driven over USB when no UART is available.
+Before writing, boot into ABL fastbootd and check every item::
+
+    fastboot getvar is-userspace        # must report: yes
+    fastboot getvar current-slot        # must report: a
+    fastboot getvar product             # p11_pro_plus
+    fastboot getvar unlocked            # yes
+    fastboot getvar partition-size:boot_a   # 0x6000000
+    sha256sum u-boot-j716f.img
+
+Confirm the battery is charged enough to finish the write and a rollback
+before starting.
+
+Only ``boot_a`` is written; the image covers the whole partition, so
+partition size and image size must agree.  Do not use
+``fastboot --set-active``, do not write slot ``b`` and do not write
+``recovery``.  ``fastboot boot`` is not implemented by this ABL and
+answers ``unknown command``, so a RAM-only test is not possible; the
+first device test is a real write.
+
+::
+
+    fastboot flash boot_a u-boot-j716f.img
+
+Keep the previous known-good boot image and its SHA-256 next to the
+candidate before writing.  Rolling back means writing that image to
+``boot_a`` again through ABL fastbootd, with the same checks.  The
+TB-J716F project tooling that snapshots the current partition lives
+outside this repository; there is no flashing or rollback script here.
+The vendor 9008 package remains the final recovery path when fastbootd
+is no longer reachable.
+
+Boot flow
+---------
+
+1. ABL loads ``boot_a`` (Android boot image v2): the gzip-compressed
+   ``u-boot-nodtb.bin`` as the kernel and ``u-boot.dtb`` as the DTB,
+   without a ramdisk.
+2. ABL applies the ``dtbo_a`` overlay to that boot image DTB, the same
+   way it does for a Linux image.  The resulting tree carries
+   ``__symbols__`` and ``/soc`` fixups, so U-Boot needs
+   ``CONFIG_OF_LIBFDT_OVERLAY`` to accept it.  Without that option the
+   handoff fails; this was the root cause of the early boot failures.
+3. U-Boot starts with the DTB passed by ABL (``CONFIG_OF_BOARD``).  The
+   ``/memory`` node from ABL provides the RAM banks;
+   ``cont_splash``/simplefb provides the framebuffer; UART12 is the
+   console.
+4. ``preboot`` scans SCSI, resolves the GPT label ``linux_root``, loads
+   ``/boot/j716f/uEnv.txt`` from that partition and imports it into the
+   environment, then sets ``board`` to ``p11_pro_plus``.  The board name
+   is set last because ``configure_env()`` overwrites it earlier from the
+   root compatible string.
+5. ``bootcmd`` runs ``bootmenu``.  The menu waits 10 seconds and selects
+   entry 0 (Linux) by default.
+6. Linux: ``ext4load`` reads ``vmlinuz``, ``initramfs.img`` and ``dtb``
+   from ``/boot/j716f/linux/current`` and runs ``booti``.  ``current`` is
+   an ext4 symlink to a versioned directory and U-Boot follows it;
+   ``previous`` points at the previous version.  The initramfs is a raw
+   zstd stream, so ``booti`` is given ``${ramdisk_addr_r}:${filesize}``
+   and not ``-``.
+7. Android and Recovery: ``abootimg addr`` extracts ``boot.img`` (plus
+   ``vendor_boot.img`` for Android when present), then ``bootm`` runs
+   it.  These entries set their own ``bootargs``; both paths are
+   deferred, see `Deferred features`_.
+
+Linux ``bootargs`` are not synthesized by U-Boot.  They come from
+``/boot/j716f/uEnv.txt`` on the ``linux_root`` partition, written by the
+TB-J716F Linux packaging/layout tooling.  If that file is missing, Linux
+is started without ``root=`` and cannot mount its root filesystem; there
+is no default ``root=`` in the U-Boot environment.
+
+Menu and environment
+--------------------
+
+``board/qualcomm/j716f.env`` is compiled in as the default environment.
+``bootmenu_delay=10`` and ``bootmenu_default=0``; Volume Down opens the
+menu at power-on and Power selects the highlighted entry.  Volume Up is
+not mapped.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 8 34 58
+
+   * - #
+     - Entry
+     - Action
+   * - 0
+     - Linux
+     - boot ``/boot/j716f/linux/current``
+   * - 1
+     - Linux (previous)
+     - boot ``/boot/j716f/linux/previous``
+   * - 2
+     - Android
+     - ``abootimg``/``bootm`` from ``/boot/j716f/android``
+   * - 3
+     - Recovery
+     - ``abootimg``/``bootm`` of ``recovery.img``
+   * - 4
+     - Fastboot (debug only)
+     - ``fastboot -l 0x1A000000 usb 0``
+   * - 5
+     - USB serial console
+     - switch stdio to ``usbacm`` (does not enumerate yet)
+   * - 6
+     - U-Boot console
+     - stop the boot retry loop and return to the prompt
+   * - 7
+     - Reset device
+     - ``reset``
+   * - 8
+     - Power off
+     - ``poweroff``
+   * - 9
+     - Storage info
+     - ``scsi scan; part list scsi 0; pause``
+
+The environment defines these load addresses and paths:
+
+- ``kernel_addr_r``: 0xA0000000
+- ``ramdisk_addr_r``: 0xB0000000
+- ``fdt_addr_r``: 0xA8000000
+- ``android_addr_r``: 0xC0000000
+- ``vendor_boot_addr_r``: 0xC8000000
+- ``fastboot_addr_r``: 0x1A000000
+- ``loadaddr``: 0xE0000000
+- ``j716f_linux``: ``/boot/j716f/linux/current``
+- ``j716f_linux_prev``: ``/boot/j716f/linux/previous``
+- ``j716f_android``: ``/boot/j716f/android``
+- ``j716f_rootdev``: set by ``preboot`` only
+
+``j716f_rootdev`` has no static default.  ``preboot`` sets it from the
+GPT label ``linux_root`` (``part number scsi 0 linux_root``).  If the
+label is absent the variable stays empty, ``ext4load`` reports a bad
+device specification and the boot entry fails visibly instead of reading
+an unverified partition number.
+
+``uEnv.txt`` is imported after the label lookup, so it can override
+``bootmenu_delay``, ``bootmenu_default``, the ``j716f_*`` paths and the
+Linux ``bootargs``.  It is loaded from the same partition that
+``preboot`` just discovered.
+
+Configuration
+-------------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 46 10 44
+
+   * - Option
+     - Value
+     - Reason
+   * - ``CONFIG_OF_LIBFDT_OVERLAY``
+     - y
+     - ABL applies the ``dtbo_a`` overlay to the handed-over DTB
+   * - ``CONFIG_OF_BOARD`` / ``OF_BOARD_SETUP``
+     - y
+     - use the DTB passed by ABL
+   * - ``CONFIG_USE_PREBOOT``
+     - y
+     - label lookup, ``uEnv.txt`` import, ``board`` name
+   * - ``CONFIG_ENV_USE_DEFAULT_ENV_TEXT_FILE``
+     - y
+     - ``board/qualcomm/j716f.env`` is the default environment
+   * - ``CONFIG_BUTTON_REMAP_PHONE_KEYS`` / ``BUTTON_QCOM_PMIC``
+     - y
+     - Volume Down to ``button_cmd_0``; Power as keyboard enter
+   * - ``CONFIG_CONSOLE_RECORD`` / ``FASTBOOT_CMD_OEM_CONSOLE``
+     - y
+     - ``fastboot oem console`` dumps the recorded console
+   * - ``CONFIG_USB_DWC3`` / ``USB_GADGET`` / ``USB_FUNCTION_FASTBOOT``
+     - y
+     - peripheral-mode fastboot and ACM gadget
+   * - ``CONFIG_FASTBOOT_FLASH``
+     - not set
+     - no fastboot write path; UFS is written through ABL fastbootd
+   * - ``CONFIG_FASTBOOT_OEM_RUN``
+     - not set
+     - it ran arbitrary commands, including ``scsi write``
+   * - ``CONFIG_MMC`` and ``MMC_SDHCI*``
+     - not set
+     - the SDHCI node (``sdhc_2``) is disabled; storage is UFS only
+   * - ``CONFIG_USB_XHCI_HCD`` / ``USB_XHCI_DWC3``
+     - not set
+     - USB is fixed to peripheral mode; only the DWC3 gadget is used
+   * - ``CONFIG_SCSI`` / ``UFS`` / ``UFS_QCOM``
+     - y
+     - UFS block device for ext4 and GPT labels
+   * - ``CONFIG_PHY_QCOM_QMP_UFS`` / ``QMP_COMBO``
+     - y
+     - UFS PHY
+   * - ``CONFIG_CLK_QCOM_SM8250``
+     - y
+     - the only clock driver for this SoC
+   * - ``CONFIG_INTERCONNECT_QCOM_RPMH``
+     - y
+     - RPMh interconnect used by SM8250
+   * - ``CONFIG_VIDEO_SIMPLE`` / ``NO_FB_CLEAR``
+     - y
+     - simplefb from ABL ``cont_splash``, keep the boot splash
+   * - ``CONFIG_CMD_ABOOTIMG``
+     - y
+     - parse Android boot images (``ANDROID_BOOT_IMAGE`` from fastboot)
+   * - ``CONFIG_DEBUG_UART``
+     - y
+     - early console on UART12 (0xa90000)
+   * - EFI capsule update, ethernet/MDIO, EEPROM, other SoC
+       ``CLK_QCOM_*``/``INTERCONNECT_QCOM_SM8650``,
+       ``CMD_RNG``/``CMD_WDT``/``CMD_BMP``/``CMD_EFIDEBUG``
+     - not set
+     - no device tree node or use on this board; removed as dead code
+
+``CONFIG_CMD_USB`` disappeared with the host controller even though it
+is a convenient debug command: it depends on ``USB_HOST``, and there is
+no host-mode controller left on this board-shaped configuration.
 
 Known limitations
 -----------------
 
-- The splash and simple framebuffer depend on ABL having set up the
-  ``cont_splash`` region at 0x9c000000; U-Boot does not initialise the
-  display itself.
-- ``fastboot boot`` is not supported by the TB-J716F ABL (``Booting
-  FAILED (remote: 'unknown command')``), so it must not be used.
-- U-Boot's fastboot implementation has no UFS backend, so the fastboot
-  menu entry is for debugging only and cannot flash the UFS root
-  filesystem.  The menu label keeps the ``(debug only)`` marker.
-- Android ``boot.img``/``vendor_boot.img``/``recovery.img`` payloads are
-  private to the device owner and are not distributed with U-Boot.
-- ``scsi 0:19`` which Linux uses as the root partition needs to be
-  confirmed on the device; SCSI/UFS enumeration and partition numbering
-  may differ between ABL and U-Boot.
-- The phone-key remapping maps Volume Down to the boot menu; this is
-  compiled in through ``CONFIG_BUTTON_REMAP_PHONE_KEYS``.
-- ``ARCH=arm64`` does not work as a build architecture, see above.
+- Linux ``bootargs`` depend on ``/boot/j716f/uEnv.txt``; U-Boot has no
+  default ``root=``.  A missing file makes the Linux entry fail.
+- The root partition is found only through the ``linux_root`` GPT label.
+  A renamed or missing label stops the boot with a visible ``ext4load``
+  error.
+- The fastboot gadget cannot write and cannot run commands.  It exposes
+  ``oem console`` and the protocol only.
+- The U-Boot console (entry 6) still provides unrestricted commands,
+  including ``scsi write`` to the UFS device.  This requires physical
+  access and a key press, so it is accepted as a debug channel.
+- Fastboot ``serialno`` is empty; the USB serial number is not exported.
+- The ``usbacm`` serial console does not enumerate, so entry 5 currently
+  has no usable effect.
+- Volume Up is not mapped to anything.
+- The framebuffer stays black in fastboot mode; keyboard and display
+  output are not available there.
+- Android/ZUI does not boot.  ``cmd/abootimg.c`` still has the legacy
+  ``argc == 2`` ``vendor_boot`` handling; it is known upstream behaviour
+  and was not changed.
+- Recovery only works partially: the kernel starts but there is no UI
+  and no adb.  An image without simplefb shows a black screen.
+- U-Boot has no A/B slot logic; it always boots the paths in the
+  environment.
+
+Test record
+-----------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 12 26 44 18
+
+   * - Date
+     - Payload
+     - Scope
+     - Result
+   * - 2026-12-02/03
+     - production image, commit ``c4a7d730ddb``
+     - ABL handoff, menu, Linux boot, ``current`` symlink, initrd
+       ``addr:filesize``, fastboot ``product``
+     - PASS
+   * - 2026-12-02/03
+     - same image
+     - Recovery with simplefb
+     - PARTIAL
+   * - 2026-12-02/03
+     - same image, recovery without simplefb
+     - Recovery
+     - FAIL (black screen)
+   * - 2026-12-02/03
+     - same image
+     - Android/ZUI
+     - FAIL, deferred
+   * - 2026-12-02/03
+     - same image
+     - USB serial console, Volume Up, fastboot ``serialno``
+     - not working
+
+Deferred features
+-----------------
+
+The following are intentionally not part of this phase.  The code paths
+are kept, but they are not claimed as working:
+
+- Android/ZUI boot through U-Boot (including the ``vendor_boot`` path).
+- Recovery UI and Recovery adb.
+- Dynamic A/B slot selection from U-Boot.
+- USB serial console over the ACM gadget.
+- Volume Up as an additional button command.
+- A non-empty fastboot ``serialno``.
