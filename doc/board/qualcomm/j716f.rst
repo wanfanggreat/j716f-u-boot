@@ -57,7 +57,7 @@ string ``U-Boot 2026.10-00010-gc4a7d730ddb9``, 100663296 bytes, SHA-256
      - the ACM gadget does not enumerate on the host
    * - Volume Up
      - not working
-     - no button mapping; only Volume Down is used
+     - tested with no effect; no ``button_cmd`` binding
    * - Recovery, image with simplefb
      - partial
      - kernel starts, no UI and no adb; ``-17`` is non-fatal
@@ -136,8 +136,11 @@ match ``boot_a`` (0x6000000)::
         --salt 69d8f902460dbab8c79910cdc1338652cc31dee7ca004e13e740b0d0b3ce18aa \
         --algorithm NONE
 
-``avbtool verify_image`` looks for ``<partition_name>.img`` next to the
-image, so copy the file to ``boot.img`` before verifying it.
+Verify the footer directly; the algorithm and salt come from the image
+header::
+
+    avbtool verify_image --image u-boot-j716f.img
+
 The verified production image is exactly 100663296 bytes (the ``boot_a``
 partition size) and has the hash listed in `Status`_.
 
@@ -146,7 +149,9 @@ Flashing and rollback
 
 The TB-J716F bootloader only accepts writes in ABL fastbootd.  The
 U-Boot fastboot gadget has no write capability (``FASTBOOT_FLASH`` and
-``FASTBOOT_OEM_RUN`` are disabled), so it is a debug interface only.
+``FASTBOOT_OEM_RUN`` are disabled) and no longer answers the ``has-slot``,
+``partition-size`` or ``partition-type`` getvars, so it is a debug
+interface only.
 
 Before writing, boot into ABL fastbootd and check every item::
 
@@ -371,20 +376,24 @@ Known limitations
 - The root partition is found only through the ``linux_root`` GPT label.
   A renamed or missing label stops the boot with a visible ``ext4load``
   error.
-- The fastboot gadget cannot write and cannot run commands.  It exposes
-  ``oem console`` and the protocol only.
+- The fastboot gadget cannot write and cannot run commands, and the
+  ``has-slot``/``partition-size``/``partition-type`` getvars are gone
+  with ``FASTBOOT_FLASH``.  It exposes ``oem console`` and the protocol
+  only; writes go through ABL fastbootd.
 - The U-Boot console (entry 6) still provides unrestricted commands,
   including ``scsi write`` to the UFS device.  This requires physical
   access and a key press, so it is accepted as a debug channel.
 - Fastboot ``serialno`` is empty; the USB serial number is not exported.
 - The ``usbacm`` serial console does not enumerate, so entry 5 currently
   has no usable effect.
-- Volume Up is not mapped to anything.
+- Volume Up has no ``button_cmd`` binding on this board and produced no
+  effect in testing; upstream ``button-uclass.c`` maps ``KEY_VOLUMEUP``
+  to ``KEY_UP``.
 - The framebuffer stays black in fastboot mode; keyboard and display
   output are not available there.
-- Android/ZUI does not boot.  ``cmd/abootimg.c`` still has the legacy
-  ``argc == 2`` ``vendor_boot`` handling; it is known upstream behaviour
-  and was not changed.
+- Android/ZUI does not boot: after ``Starting kernel`` there is no UI and
+  no adb, and ``bootm`` did not consume ``vendor_boot``.  The root cause
+  has not been identified; this phase defers it.
 - Recovery only works partially: the kernel starts but there is no UI
   and no adb.  An image without simplefb shows a black screen.
 - U-Boot has no A/B slot logic; it always boots the paths in the
