@@ -136,8 +136,8 @@ match ``boot_a`` (0x6000000)::
         --salt 69d8f902460dbab8c79910cdc1338652cc31dee7ca004e13e740b0d0b3ce18aa \
         --algorithm NONE
 
-Verify the footer directly; the algorithm and salt come from the image
-header::
+Verify the footer directly; the algorithm and salt come from the
+appended AVB metadata descriptor (the vbmeta auxiliary block)::
 
     avbtool verify_image --image u-boot-j716f.img
 
@@ -391,9 +391,8 @@ Known limitations
   to ``KEY_UP``.
 - The framebuffer stays black in fastboot mode; keyboard and display
   output are not available there.
-- Android/ZUI does not boot: after ``Starting kernel`` there is no UI and
-  no adb, and ``bootm`` did not consume ``vendor_boot``.  The root cause
-  has not been identified; this phase defers it.
+- Recovery and Android stop after ``Starting kernel`` with no UI and no
+  adb.  The root cause has not been identified; this phase defers them.
 - Recovery only works partially: the kernel starts but there is no UI
   and no adb.  An image without simplefb shows a black screen.
 - U-Boot has no A/B slot logic; it always boots the paths in the
