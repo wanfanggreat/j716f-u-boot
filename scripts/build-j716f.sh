@@ -18,6 +18,10 @@ set -euo pipefail
 
 srctree=$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 OUT=${O:-${1:-${srctree}/build-j716f}}
+case $OUT in
+/*) ;;
+*) OUT=$PWD/$OUT ;;
+esac
 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 JOBS=${JOBS:-$(nproc)}
 
@@ -33,8 +37,8 @@ if [ -n "$(git -C "$srctree" status --porcelain)" ]; then
 	     "string may carry a -dirty suffix" >&2
 fi
 
-make O="$OUT" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" j716f_defconfig
-make O="$OUT" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" -j"$JOBS"
+make -C "$srctree" O="$OUT" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" j716f_defconfig
+make -C "$srctree" O="$OUT" ARCH=arm CROSS_COMPILE="$CROSS_COMPILE" -j"$JOBS"
 
 echo
 echo "U-Boot for TB-J716F built:"
