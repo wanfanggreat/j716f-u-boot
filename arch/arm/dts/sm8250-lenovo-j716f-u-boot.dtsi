@@ -10,12 +10,6 @@
 	};
 };
 
-&j716f_usb1 {
-	dr_mode = "peripheral";
-	/delete-property/ usb-role-switch;
-	maximum-speed = "high-speed";
-};
-
 /*
  * The ramoops region belongs to Linux pstore only; keep it out of the
  * U-Boot control device tree.
